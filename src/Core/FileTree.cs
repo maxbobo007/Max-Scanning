@@ -242,8 +242,7 @@ public sealed class FileTree
         {
             int c = cnt[i];
             if (c < 2) return;
-            var span = ch.AsSpan(start[i], c);
-            span.Sort((a, b) => size[b].CompareTo(size[a]));
+            SortBySize(ch.AsSpan(start[i], c), size);
         });
     }
 
@@ -251,8 +250,20 @@ public sealed class FileTree
     public void SortChildrenOf(int i)
     {
         if (i < 0 || ChildCount[i] < 2) return;
-        var size = Size;
-        Children.AsSpan(ChildStart[i], ChildCount[i]).Sort((a, b) => size[b].CompareTo(size[a]));
+        SortBySize(Children.AsSpan(ChildStart[i], ChildCount[i]), Size);
+    }
+
+    /// <summary>
+    /// Largest first. Sizes are copied before sorting: during a live scan the scanner threads keep updating them, and a
+    /// comparer that reads the shared array can see one node with two different sizes in the same sort, which makes
+    /// Span.Sort throw "IComparer.Compare() method returns inconsistent results".
+    /// </summary>
+    static void SortBySize(Span<int> items, long[] size)
+    {
+        int c = items.Length;
+        Span<long> keys = c <= 512 ? stackalloc long[c] : new long[c];
+        for (int k = 0; k < c; k++) keys[k] = -size[items[k]];
+        keys.Sort(items);
     }
 
     public void AddVirtualSpaceNodes()
