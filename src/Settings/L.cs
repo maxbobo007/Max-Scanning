@@ -52,5 +52,18 @@ public static class L
         ["Preset name"] = "配置名称", ["Built-in presets cannot be deleted"] = "内置配置无法删除", ["Exported"] = "已导出", ["lines"] = "行",
         ["Access denied"] = "拒绝访问", ["Reparse point"] = "重解析点", ["Error"] = "错误", ["Done"] = "完成", ["Merging"] = "合并", ["Reading MFT"] = "读取 MFT",
         ["Enumerating"] = "枚举目录", ["Copy to clipboard"] = "复制到剪贴板", ["Building tree"] = "构建目录树", ["Rescan needed"] = "需要重新扫描", ["Tagged"] = "已标记",
+        // installed programs / uninstall
+        ["Installed programs"] = "已安装程序", ["Installed programs..."] = "已安装程序...", ["Programs"] = "程序", ["Name"] = "名称", ["Publisher"] = "发布者",
+        ["Installed"] = "安装日期", ["Version"] = "版本", ["Location"] = "位置", ["Uninstall"] = "卸载", ["Open location"] = "打开所在位置",
+        ["Show in treemap"] = "在树图中查看", ["Refresh"] = "刷新", ["Search name, publisher or folder"] = "搜索名称、发布者或文件夹",
+        ["Reading installed programs..."] = "正在读取已安装程序...", ["shared"] = "共用", ["{0} programs · {1}"] = "{0} 个程序 · {1}", ["{0} shown"] = "显示 {0} 个",
+        ["Install folder unknown"] = "安装目录未知", ["High"] = "可靠", ["Medium"] = "较可靠", ["Low"] = "推测",
+        ["InstallLocation"] = "注册表安装位置", ["DisplayIcon"] = "程序图标路径", ["UninstallString"] = "卸载程序路径", ["NameMatch"] = "按名称匹配",
+        ["Copy uninstall command"] = "复制卸载命令", ["Copy registry key"] = "复制注册表项", ["Uninstall {0}?"] = "确定卸载 {0}？", ["Command"] = "命令",
+        ["waiting for {0} uninstaller..."] = "正在等待 {0} 的卸载程序...", ["Uninstall {0}: {1}"] = "卸载 {0}：{1}", ["Uninstall cancelled"] = "已取消卸载",
+        ["Could not start uninstaller"] = "无法启动卸载程序", ["{0} is still installed (exit code {1})"] = "{0} 仍未卸载（退出码 {1}）",
+        ["{0} removed in {1:F0} s"] = "{0} 已卸载，用时 {1:F0} 秒", ["Leftovers"] = "残留",
+        ["{0} was removed, but its folder is still there:\n\n{1}\n\nShow the leftovers in the treemap?"] = "{0} 已卸载，但安装目录仍在：\n\n{1}\n\n在树图中查看残留文件？",
+        ["Uninstall {0}..."] = "卸载 {0}...", ["Stop waiting"] = "停止等待",
     };
 }

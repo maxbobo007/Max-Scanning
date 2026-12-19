@@ -24,6 +24,27 @@ public sealed class MainForm : Form
 
     internal ScanView CurrentView => Current;
     ScanView Current => _tabs.SelectedTab?.Controls.Count > 0 ? _tabs.SelectedTab.Controls[0] as ScanView : null;
+    ProgramsForm _programs;
+
+    internal IEnumerable<ScanView> AllViews()
+    {
+        foreach (TabPage p in _tabs.TabPages)
+            if (p.Controls.Count > 0 && p.Controls[0] is ScanView v) yield return v;
+    }
+
+    internal void Log(string msg, bool warn) => _console.Add(msg, warn);
+
+    /// <summary>Open (or bring forward) the installed-programs window, optionally selecting the program in <paramref name="folder"/>.</summary>
+    internal void ShowPrograms(string folder = null)
+    {
+        if (_programs == null || _programs.IsDisposed)
+        {
+            _programs = new ProgramsForm(this);
+            _programs.Show(this);
+        }
+        else { if (_programs.WindowState == FormWindowState.Minimized) _programs.WindowState = FormWindowState.Normal; _programs.Activate(); }
+        if (folder != null) _programs.SelectWhenLoaded(folder);
+    }
 
     public MainForm(string[] args)
     {
@@ -52,6 +73,7 @@ public sealed class MainForm : Form
         _tabs.MouseUp += TabsMouseUp;
         _uiTimer.Tick += (_, _) => UpdateStatus();
         _uiTimer.Start();
+        Uninstall.AppCatalog.Warm(); // background: lets the treemap menu offer "Uninstall program..." on install folders
         Config.Changed += OnConfigChanged;
         FormClosed += (_, _) => Config.Changed -= OnConfigChanged;
 
@@ -115,6 +137,8 @@ public sealed class MainForm : Form
         file.DropDownItems.Add(Item("Save snapshot...", Keys.Control | Keys.S, SaveSnapshot));
         file.DropDownItems.Add(Item("Export...", Keys.Control | Keys.E, ShowExport));
         file.DropDownItems.Add(new ToolStripSeparator());
+        file.DropDownItems.Add(Item("Installed programs...", Keys.Control | Keys.U, () => ShowPrograms()));
+        file.DropDownItems.Add(new ToolStripSeparator());
         file.DropDownItems.Add(Item("Exit", Keys.Alt | Keys.F4, Close));
 
         var edit = new ToolStripMenuItem(L.T("Edit"));
@@ -172,6 +196,7 @@ public sealed class MainForm : Form
         B("📂 " + L.T("Scan"), "New scan...", ShowStartDialog);
         B("💾", "Save snapshot...", SaveSnapshot);
         B("📤", "Export...", ShowExport);
+        B("🧹 " + L.T("Programs"), "Installed programs...", () => ShowPrograms());
         _tool.Items.Add(new ToolStripSeparator());
         _btnBack = B("◀", "Back", () => Current?.Back());
         _btnUp = B("▲", "Up one level", () => Current?.Up());

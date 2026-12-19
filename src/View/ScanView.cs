@@ -559,6 +559,8 @@ public sealed class ScanView : UserControl
             m.Items.Add(tag);
         }
         if (real && t.IsDirLike(node)) m.Items.Add(L.T("Rescan this folder"), null, (_, _) => RescanFolder(node));
+        if (real && t.IsDirLike(node) && Uninstall.AppCatalog.FindByFolder(path) is { } app && FindForm() is UI.MainForm mf)
+            m.Items.Add(string.Format(L.T("Uninstall {0}..."), app.Name), null, (_, _) => mf.ShowPrograms(path));
         if (real && node != t.Root) m.Items.Add(L.T("Delete (Recycle Bin)"), null, (_, _) => DeleteNode(node, false));
         if (real && node != t.Root) m.Items.Add(L.T("Delete permanently"), null, (_, _) => DeleteNode(node, true));
         if (real) { m.Items.Add(new ToolStripSeparator()); m.Items.Add(L.T("Properties"), null, (_, _) => Native.ShowProperties(path)); }

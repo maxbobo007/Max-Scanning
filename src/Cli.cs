@@ -10,7 +10,7 @@ internal static class Cli
 {
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
 
-    public static bool IsCli(string[] args) => args.Any(a => a is "--bench" or "--verify" or "--export" or "--save-snapshot" or "--help" or "-h" or "/?");
+    public static bool IsCli(string[] args) => args.Any(a => a is "--bench" or "--verify" or "--export" or "--save-snapshot" or "--programs" or "--help" or "-h" or "/?");
 
     public static int Run(string[] args)
     {
@@ -26,6 +26,7 @@ internal static class Cli
                 W(HelpText);
                 return 0;
             }
+            if (args.Contains("--programs")) { Programs(args.Contains("--sizes"), W); return 0; }
             string path = args.FirstOrDefault(a => !a.StartsWith("--") && a != outPath && a != Arg("--export") && a != Arg("--save-snapshot") && a != Arg("--filter") && a != Arg("--threads") && a != Arg("--preset")) ?? "C:\\";
             var opt = new ScanOptions { AlternateStreams = args.Contains("--ads"), PreferMft = !args.Contains("--no-mft") };
             if (int.TryParse(Arg("--threads"), out int th)) opt.Threads = th;
@@ -57,6 +58,32 @@ internal static class Cli
         }
         catch (Exception ex) { W("ERROR: " + ex); return 1; }
         finally { if (outPath != null) File.WriteAllText(outPath, sb.ToString()); }
+    }
+
+    /// <summary>List installed programs with where they live and how sure we are (TSV-friendly, one per line).</summary>
+    static void Programs(bool sizes, Action<string> W)
+    {
+        var sw = Stopwatch.StartNew();
+        var apps = Uninstall.AppRegistry.Enumerate();
+        long enumMs = sw.ElapsedMilliseconds;
+        if (sizes)
+            Parallel.ForEach(apps.Where(a => a.HasLocation).GroupBy(a => a.Location, StringComparer.OrdinalIgnoreCase),
+                new ParallelOptions { MaxDegreeOfParallelism = 2 }, g =>
+                {
+                    long v = 0;
+                    try { var t = DirScanner.ScanSub(g.Key, new ScanOptions { PreferMft = false }, CancellationToken.None); v = t.Root >= 0 ? t.Size[t.Root] : 0; } catch { }
+                    foreach (var a in g) a.MeasuredBytes = v;
+                });
+        W("name\tversion\tpublisher\tsize\tconfidence\tsource\tlocation\tshared\tscope\tuninstall");
+        foreach (var a in apps)
+        {
+            var (f, ar) = Uninstall.UninstallRunner.BuildCommand(a);
+            W(string.Join('\t', a.Name, a.Version, a.Publisher, a.SizeBytes > 0 ? (a.MeasuredBytes >= 0 ? "" : "~") + Fmt(a.SizeBytes) : "",
+                a.Confidence, a.HasLocation ? a.LocationSource.ToString() : "", a.Location, a.SharedLocation ? "shared" : "",
+                (a.IsUserScope ? "user" : "machine") + (a.Is32BitView ? "/x86" : ""), (f + " " + ar).Trim()));
+        }
+        int found = apps.Count(a => a.HasLocation);
+        W($"# {apps.Count} programs in {enumMs} ms, install folder found for {found} ({(apps.Count > 0 ? found * 100 / apps.Count : 0)}%), total {sw.ElapsedMilliseconds} ms");
     }
 
     static FileTree Measure(string path, ScanOptions opt, Action<string> W)
@@ -117,6 +144,7 @@ Max Scanning — command line
   MaxScanning.exe <path> --verify                compare MFT scan with enumeration (accuracy check)
   MaxScanning.exe <path> --export out.csv [--preset CSV|TXT|Tree|HTML|JSON] [--filter "*.mp4;>100mb"]
   MaxScanning.exe <path> --save-snapshot out.mscan
+  MaxScanning.exe --programs [--sizes] [--out f.txt]  list installed programs (tab-separated), --sizes measures folders
   options: --ads (alternate data streams)  --no-mft  --threads N  --filter "<filter>"
 """;
 }
