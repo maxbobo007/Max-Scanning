@@ -16,8 +16,9 @@ public static class AppRegistry
         { "Update", "Hotfix", "Security Update", "Update Rollup", "ServicePack", "Service Pack" };
 
     /// <summary>Enumerate installed programs, skipping system components and updates, then resolve install folders.</summary>
-    public static List<InstalledApp> Enumerate(bool resolveLocations = true)
+    public static List<InstalledApp> Enumerate(bool resolveLocations = true, bool includeStore = true)
     {
+        var store = includeStore ? Task.Run(StoreApps.Enumerate) : null; // PowerShell start-up runs alongside the registry pass
         var views = new List<(RegistryHive, RegistryView)> { (RegistryHive.LocalMachine, RegistryView.Registry64) };
         if (Environment.Is64BitOperatingSystem) views.Add((RegistryHive.LocalMachine, RegistryView.Registry32));
         views.Add((RegistryHive.CurrentUser, RegistryView.Default)); // HKCU\Software is not redirected
@@ -46,6 +47,7 @@ public static class AppRegistry
 
         var list = Dedupe(all);
         if (resolveLocations) LocationFinder.ResolveAll(list);
+        if (store != null) try { list.AddRange(store.Result); } catch { }
         list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
         return list;
     }
@@ -100,6 +102,7 @@ public static class AppRegistry
     /// <summary>True while the app's Uninstall key still exists (used to tell whether an uninstall went through).</summary>
     public static bool StillInstalled(InstalledApp app)
     {
+        if (app.IsStore) return StoreApps.IsInstalled(app);
         try
         {
             using var root = RegistryKey.OpenBaseKey(app.Hive, app.Hive == RegistryHive.CurrentUser ? RegistryView.Default : app.View);

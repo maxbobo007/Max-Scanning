@@ -17,7 +17,7 @@ public sealed class ProgramsForm : Form
     readonly ListView _list = new() { Dock = DockStyle.Fill, View = System.Windows.Forms.View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false };
     readonly Label _summary = new() { AutoSize = true, Padding = new Padding(8, 6, 0, 0) };
     readonly ToolStripStatusLabel _detail = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
-    readonly Button _btnUninstall = new(), _btnOpen = new(), _btnTreemap = new(), _btnRefresh = new();
+    readonly Button _btnUninstall = new(), _btnOpen = new(), _btnTreemap = new(), _btnRefresh = new(), _btnQuarantine = new();
     readonly CancellationTokenSource _cts = new();
     readonly System.Windows.Forms.Timer _refreshTimer = new() { Interval = 400 };
     List<InstalledApp> _apps = new();
@@ -55,9 +55,10 @@ public sealed class ProgramsForm : Form
         Setup(_btnOpen, "Open location", OpenSelected);
         Setup(_btnTreemap, "Show in treemap", TreemapSelected);
         Setup(_btnRefresh, "Refresh", () => Reload());
+        Setup(_btnQuarantine, "Quarantine...", () => _main.ShowQuarantine());
 
         var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(6, 6, 6, 0), WrapContents = false };
-        top.Controls.AddRange(new Control[] { _search, _btnUninstall, _btnOpen, _btnTreemap, _btnRefresh, _summary });
+        top.Controls.AddRange(new Control[] { _search, _btnUninstall, _btnOpen, _btnTreemap, _btnRefresh, _btnQuarantine, _summary });
         var status = new StatusStrip();
         status.Items.Add(_detail);
         Controls.Add(_list);
@@ -74,7 +75,11 @@ public sealed class ProgramsForm : Form
             else if (e.KeyCode == Keys.Escape && !_busy) Close();
         };
         FormClosed += (_, _) => { _cts.Cancel(); _sizeCts?.Cancel(); _refreshTimer.Stop(); };
-        Shown += (_, _) => Reload(AppCatalog.Current);
+        Shown += (_, _) =>
+        {
+            Reload(AppCatalog.Current);
+            Task.Run(() => { try { Quarantine.PurgeOlderThan(TimeSpan.FromDays(30)); } catch { } });
+        };
         UpdateButtons();
     }
 
@@ -152,7 +157,7 @@ public sealed class ProgramsForm : Form
         _list.Items.Clear();
         foreach (var a in Filtered())
         {
-            var it = new ListViewItem(new[] { a.Name, SizeText(a), a.Publisher, a.InstallDate?.ToString("yyyy-MM-dd") ?? "", a.Version, LocationText(a) }) { Tag = a };
+            var it = new ListViewItem(new[] { a.IsStore ? a.Name + "  [Store]" : a.Name, SizeText(a), a.Publisher, a.InstallDate?.ToString("yyyy-MM-dd") ?? "", a.Version, LocationText(a) }) { Tag = a };
             if (!a.HasLocation) it.ForeColor = SystemColors.GrayText;
             _list.Items.Add(it);
             if (ReferenceEquals(a, keep)) it.Selected = true;
@@ -293,6 +298,7 @@ public sealed class ProgramsForm : Form
             m.Items.Add(L.T("Open location"), null, (_, _) => OpenSelected());
             m.Items.Add(L.T("Show in treemap"), null, (_, _) => TreemapSelected());
         }
+        if (!_busy && !a.IsStore) m.Items.Add(L.T("Force remove..."), null, (_, _) => ForceRemove(a));
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add(L.T("Copy name"), null, (_, _) => Clipboard.SetText(a.Name));
         if (a.HasLocation) m.Items.Add(L.T("Copy path"), null, (_, _) => Clipboard.SetText(a.Location));
@@ -320,6 +326,13 @@ public sealed class ProgramsForm : Form
         if (_busy) { _waitCts?.Cancel(); return; }
         var a = Selected;
         if (a == null) return;
+        if (UninstallRunner.UninstallerMissing(a))
+        {
+            if (MessageBox.Show(this, string.Format(L.T("The uninstaller of {0} is missing:\n{1}\n\nForce remove it? Max Scanning removes its folder, shortcuts and registry entries instead (undoable)."),
+                    a.Name, UninstallRunner.BuildCommand(a).File), L.T("Uninstall"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                ShowLeftovers(a, true);
+            return;
+        }
         var (file, args) = UninstallRunner.BuildCommand(a);
         string msg = string.Format(L.T("Uninstall {0}?"), a.Name) + "\n\n" +
                      (a.Publisher.Length > 0 ? a.Publisher + "  " : "") + a.Version + "\n" +
@@ -357,16 +370,27 @@ public sealed class ProgramsForm : Form
         AppCatalog.Remove(a);
         Populate();
 
-        // what the uninstaller left behind: the install folder often survives (settings, logs, plugins)
-        bool sharedStillUsed = _apps.Any(o => o.HasLocation && o.Location.Equals(a.Location, StringComparison.OrdinalIgnoreCase));
-        if (a.HasLocation && !sharedStillUsed && Directory.Exists(a.Location) && a.LocationSource != LocationSource.NameMatch)
+        // what the uninstaller left behind: folders, shortcuts, settings, registry keys
+        ShowLeftovers(a, false);
+    }
+
+    void ForceRemove(InstalledApp a)
+    {
+        if (MessageBox.Show(this, string.Format(L.T("Force remove {0}?\n\nIts uninstaller will not run. Max Scanning removes the program's folder, shortcuts and registry entries, and keeps them in quarantine so you can undo it."), a.Name),
+                L.T("Force remove..."), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) == DialogResult.OK)
+            ShowLeftovers(a, true);
+    }
+
+    void ShowLeftovers(InstalledApp a, bool forced)
+    {
+        var f = new LeftoversForm(_main, a, forced, _apps.ToList());
+        f.EntryRemoved += app =>
         {
-            if (MessageBox.Show(this, string.Format(L.T("{0} was removed, but its folder is still there:\n\n{1}\n\nShow the leftovers in the treemap?"), a.Name, a.Location),
-                    L.T("Leftovers"), MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
-            {
-                _main.NewScan(a.Location);
-                _main.Activate();
-            }
-        }
+            if (IsDisposed) return;
+            _apps.Remove(app);
+            AppCatalog.Remove(app);
+            Populate();
+        };
+        f.Show(this);
     }
 }

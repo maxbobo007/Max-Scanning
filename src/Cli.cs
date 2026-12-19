@@ -10,7 +10,7 @@ internal static class Cli
 {
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
 
-    public static bool IsCli(string[] args) => args.Any(a => a is "--bench" or "--verify" or "--export" or "--save-snapshot" or "--programs" or "--help" or "-h" or "/?");
+    public static bool IsCli(string[] args) => args.Any(a => a is "--bench" or "--verify" or "--export" or "--save-snapshot" or "--programs" or "--leftovers" or "--quarantine" or "--help" or "-h" or "/?");
 
     public static int Run(string[] args)
     {
@@ -27,6 +27,14 @@ internal static class Cli
                 return 0;
             }
             if (args.Contains("--programs")) { Programs(args.Contains("--sizes"), W); return 0; }
+            if (args.Contains("--leftovers")) { Leftovers(Arg("--leftovers") ?? "", W); return 0; }
+            if (args.Contains("--quarantine"))
+            {
+                // elevated helper started by the GUI: --quarantine apply|restore|purge "<session dir>"
+                int qi = Array.IndexOf(args, "--quarantine");
+                if (qi + 2 >= args.Length) { W("usage: --quarantine apply|restore|purge <session dir>"); return 2; }
+                return Uninstall.Quarantine.RunHelper(args[qi + 1], args[qi + 2]);
+            }
             string path = args.FirstOrDefault(a => !a.StartsWith("--") && a != outPath && a != Arg("--export") && a != Arg("--save-snapshot") && a != Arg("--filter") && a != Arg("--threads") && a != Arg("--preset")) ?? "C:\\";
             var opt = new ScanOptions { AlternateStreams = args.Contains("--ads"), PreferMft = !args.Contains("--no-mft") };
             if (int.TryParse(Arg("--threads"), out int th)) opt.Threads = th;
@@ -84,6 +92,23 @@ internal static class Cli
         }
         int found = apps.Count(a => a.HasLocation);
         W($"# {apps.Count} programs in {enumMs} ms, install folder found for {found} ({(apps.Count > 0 ? found * 100 / apps.Count : 0)}%), total {sw.ElapsedMilliseconds} ms");
+    }
+
+    /// <summary>Read-only: what would be proposed as leftovers of the installed program whose name contains <paramref name="query"/>.</summary>
+    static void Leftovers(string query, Action<string> W)
+    {
+        var apps = Uninstall.AppRegistry.Enumerate();
+        var hits = apps.Where(a => a.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (query.Length == 0 || hits.Count == 0) { W($"no installed program matches \"{query}\""); return; }
+        if (hits.Count > 1) { W($"{hits.Count} programs match, be more specific:"); foreach (var h in hits) W("  " + h.Name); return; }
+        var app = hits[0];
+        W($"{app.Name} {app.Version}  [{app.Publisher}]  location: {(app.HasLocation ? app.Location + " (" + app.LocationSource + ")" : "-")}");
+        W("(scan as if it was force-removed; nothing is changed)");
+        var sw = Stopwatch.StartNew();
+        var found = Uninstall.LeftoverScanner.Scan(app, apps, includeUninstallEntry: true);
+        foreach (var l in found)
+            W($"{(l.Selected ? "[x]" : "[ ]")} {l.Confidence} {l.Kind,-13} {(l.IsRegistry ? "" : Fmt(l.Bytes)),9}  {l.Display}   <- {l.Reason}");
+        W($"# {found.Count} items in {sw.ElapsedMilliseconds} ms");
     }
 
     static FileTree Measure(string path, ScanOptions opt, Action<string> W)
@@ -145,6 +170,7 @@ Max Scanning — command line
   MaxScanning.exe <path> --export out.csv [--preset CSV|TXT|Tree|HTML|JSON] [--filter "*.mp4;>100mb"]
   MaxScanning.exe <path> --save-snapshot out.mscan
   MaxScanning.exe --programs [--sizes] [--out f.txt]  list installed programs (tab-separated), --sizes measures folders
+  MaxScanning.exe --leftovers "<name>" [--out f.txt] show what a forced removal of that program would clean (read-only)
   options: --ads (alternate data streams)  --no-mft  --threads N  --filter "<filter>"
 """;
 }

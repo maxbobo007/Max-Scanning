@@ -17,11 +17,23 @@ public static class UninstallRunner
     /// <summary>The program and arguments that remove the app. MSI products always go through msiexec /X (never /I, which opens repair).</summary>
     public static (string File, string Args) BuildCommand(InstalledApp a)
     {
+        if (a.IsStore) return StoreApps.RemoveCommand(a);
         if (a.IsMsi && a.ProductCode.Length > 0) return ("msiexec.exe", "/X" + a.ProductCode);
         string cmd = Environment.ExpandEnvironmentVariables((a.UninstallString.Length > 0 ? a.UninstallString : a.QuietUninstallString).Trim());
         var m = MsiInstall.Match(cmd);
         if (m.Success) return ("msiexec.exe", "/X" + m.Groups[2].Value.ToUpperInvariant());
         return Split(cmd);
+    }
+
+    /// <summary>The uninstaller named in the registry no longer exists, so only a forced removal can clean the app up.</summary>
+    public static bool UninstallerMissing(InstalledApp a)
+    {
+        if (a.IsStore || a.IsMsi) return false;
+        var (file, _) = BuildCommand(a);
+        if (file.Length == 0) return true;
+        if (file.Contains("://")) return false;                       // steam://uninstall/..., protocol handlers
+        if (!Path.IsPathRooted(file)) return false;                   // resolved through PATH (rundll32, cmd ...)
+        return !File.Exists(file);
     }
 
     public static (string File, string Args) Split(string cmd)
@@ -60,7 +72,7 @@ public static class UninstallRunner
             lpFile = file,
             lpParameters = args,
             lpDirectory = Path.IsPathRooted(file) ? Path.GetDirectoryName(file) : null,
-            nShow = 1,
+            nShow = app.IsStore ? 0 : 1,
         };
         if (!Native.ShellExecuteExW(ref sei))
         {
@@ -83,10 +95,24 @@ public static class UninstallRunner
 
         // Some uninstallers remove their registry key a moment after the last process exits.
         bool removed = false;
-        for (int i = 0; i < 6 && !(removed = !AppRegistry.StillInstalled(app)); i++)
+        int checks = app.IsStore ? 1 : 6;
+        for (int i = 0; i < checks && !(removed = !await Task.Run(() => AppRegistry.StillInstalled(app))); i++)
         {
             if (ct.IsCancellationRequested) break;
             await Task.Delay(500, CancellationToken.None);
+        }
+
+        // Handed off: a launcher (Steam, Epic, Office Click-to-Run) or a quickly exiting stub does the real work later.
+        // Keep watching the registry until the entry disappears, the user stops waiting, or five minutes pass.
+        bool handedOff = sei.hProcess == IntPtr.Zero || sw.Elapsed < TimeSpan.FromSeconds(8);
+        if (!removed && handedOff && !app.IsStore)
+        {
+            var until = DateTime.UtcNow + TimeSpan.FromMinutes(5);
+            while (!ct.IsCancellationRequested && DateTime.UtcNow < until)
+            {
+                try { await Task.Delay(1000, ct); } catch (OperationCanceledException) { break; }
+                if (removed = !AppRegistry.StillInstalled(app)) break;
+            }
         }
         return new(true, false, removed, exit, sw.Elapsed, shown, "");
     }

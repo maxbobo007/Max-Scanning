@@ -35,6 +35,14 @@ public sealed class MainForm : Form
     internal void Log(string msg, bool warn) => _console.Add(msg, warn);
 
     /// <summary>Open (or bring forward) the installed-programs window, optionally selecting the program in <paramref name="folder"/>.</summary>
+    QuarantineForm _quarantine;
+
+    internal void ShowQuarantine()
+    {
+        if (_quarantine == null || _quarantine.IsDisposed) { _quarantine = new QuarantineForm(this); _quarantine.Show(this); }
+        else { _quarantine.Reload(); _quarantine.Activate(); }
+    }
+
     internal void ShowPrograms(string folder = null)
     {
         if (_programs == null || _programs.IsDisposed)
@@ -138,6 +146,7 @@ public sealed class MainForm : Form
         file.DropDownItems.Add(Item("Export...", Keys.Control | Keys.E, ShowExport));
         file.DropDownItems.Add(new ToolStripSeparator());
         file.DropDownItems.Add(Item("Installed programs...", Keys.Control | Keys.U, () => ShowPrograms()));
+        file.DropDownItems.Add(Item("Quarantine...", Keys.None, ShowQuarantine));
         file.DropDownItems.Add(new ToolStripSeparator());
         file.DropDownItems.Add(Item("Exit", Keys.Alt | Keys.F4, Close));
 

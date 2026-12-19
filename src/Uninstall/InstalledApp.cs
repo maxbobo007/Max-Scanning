@@ -3,12 +3,16 @@ using Microsoft.Win32;
 namespace MaxScanning.Uninstall;
 
 /// <summary>Where an app's install folder came from, best evidence first.</summary>
-public enum LocationSource { None, InstallLocation, DisplayIcon, UninstallString, NameMatch }
+public enum LocationSource { None, InstallLocation, DisplayIcon, UninstallString, NameMatch, MsiComponents, SteamManifest, StorePackage }
+
+public enum AppKind { Win32, Store }
 
 /// <summary>One entry of the Windows "installed programs" list (an Uninstall registry key).</summary>
 public sealed class InstalledApp
 {
-    public string KeyName = "";
+    public AppKind Kind = AppKind.Win32;
+    public string KeyName = "";          // Uninstall subkey, or the package full name for Store apps
+    public string PackageName = "", PackageFamilyName = "";
     public RegistryHive Hive;
     public RegistryView View;
     public string Name = "", Publisher = "", Version = "";
@@ -33,15 +37,17 @@ public sealed class InstalledApp
     public long SizeBytes => MeasuredBytes >= 0 ? MeasuredBytes : EstimatedBytes;
     public bool HasLocation => Location.Length > 0;
 
-    public string RegistryPath =>
+    public bool IsStore => Kind == AppKind.Store;
+
+    public string RegistryPath => IsStore ? "Appx: " + KeyName :
         (Hive == RegistryHive.CurrentUser ? @"HKEY_CURRENT_USER\" : @"HKEY_LOCAL_MACHINE\") +
         (Is32BitView ? AppRegistry.UninstallKey32 : AppRegistry.UninstallKey) + "\\" + KeyName;
 
     /// <summary>High = the app told us; Medium = derived from one of its own paths; Low = guessed from its name.</summary>
     public string Confidence => LocationSource switch
     {
-        LocationSource.InstallLocation => "High",
-        LocationSource.DisplayIcon or LocationSource.UninstallString => "Medium",
+        LocationSource.InstallLocation or LocationSource.SteamManifest or LocationSource.StorePackage => "High",
+        LocationSource.DisplayIcon or LocationSource.UninstallString or LocationSource.MsiComponents => "Medium",
         LocationSource.NameMatch => "Low",
         _ => "",
     };

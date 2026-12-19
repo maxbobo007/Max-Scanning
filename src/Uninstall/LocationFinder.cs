@@ -40,12 +40,38 @@ public static class LocationFinder
         public readonly Dictionary<string, List<(string Path, string Norm)>> Children = new(StringComparer.OrdinalIgnoreCase);
     }
 
+    static Context _shared;
+    static Context Shared => _shared ??= BuildContext();
+
+    /// <summary>True for a real, specific folder (not a root, Program Files, a profile folder, Windows, Temp ...).</summary>
+    public static bool IsSpecificFolder(string dir) => IsLegitimate(dir, Shared);
+
     public static void ResolveAll(List<InstalledApp> apps)
     {
         var ctx = BuildContext();
+        _shared = ctx;
+        SteamLibrary.Reset();
         foreach (var a in apps)
         {
+            if (a.IsStore) continue; // packages carry their own folder
             try { Resolve(a, ctx); } catch { a.Location = ""; a.LocationSource = LocationSource.None; }
+        }
+
+        // Windows Installer products with no recorded folder (or only a name guess): ask where their components went.
+        var msi = apps.Where(a => a.IsMsi && a.ProductCode.Length > 0 && a.LocationSource is LocationSource.None or LocationSource.NameMatch).ToList();
+        if (msi.Count > 0)
+        {
+            try
+            {
+                var files = MsiComponents.FilesOf(msi.Select(a => a.ProductCode));
+                foreach (var a in msi)
+                {
+                    if (!files.TryGetValue(a.ProductCode, out var list)) continue;
+                    var (folder, n) = MsiComponents.PickFolder(list, ctx.SearchRoots);
+                    if (folder != null && IsLegitimate(folder, ctx)) Set(a, folder, LocationSource.MsiComponents, $"Windows Installer components ({n} files)");
+                }
+            }
+            catch { }
         }
 
         // Several products resolving to one folder means it is a shared host (launcher, suite); flag it.
@@ -94,6 +120,14 @@ public static class LocationFinder
         string loc = CleanPath(a.InstallLocationRaw);
         if (loc.Length > 0 && File.Exists(loc)) loc = Path.GetDirectoryName(loc) ?? "";
         if (IsLegitimate(loc, c)) { Set(a, loc, LocationSource.InstallLocation, "InstallLocation"); return; }
+
+        // 1b. Steam games uninstall through steam.exe; their folder is in the app manifest
+        if (SteamLibrary.Find(a) is { } steam && IsLegitimate(steam.Folder, c))
+        {
+            Set(a, steam.Folder, LocationSource.SteamManifest, "Steam appmanifest");
+            if (a.EstimatedBytes <= 0) a.EstimatedBytes = steam.Bytes;
+            return;
+        }
 
         // 2. DisplayIcon usually points at the main executable
         string icon = ExePath(a.DisplayIcon);
